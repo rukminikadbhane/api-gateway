@@ -34,6 +34,7 @@ public class JwtAuthFilter implements GlobalFilter, Ordered{
 		h.remove("X-User-Role");
 		}).build();
 		
+		
 		if(!isProtected(original.getURI().getPath(), original.getMethod())) {
 			return chain.filter(exchange.mutate().request(clean).build());
 		
@@ -47,6 +48,11 @@ public class JwtAuthFilter implements GlobalFilter, Ordered{
 		try {
 			Claims claims=Jwts.parser().verifyWith(key).build()
 					.parseSignedClaims(header.substring(7)).getPayload();
+			
+			String role=String.valueOf(claims.get("role"));
+			if(!"ADMIN".equals(role)) {
+				return forbidden(exchange);
+			}
 			
 			
 			ServerHttpRequest withUser=clean.mutate()
@@ -66,6 +72,10 @@ public class JwtAuthFilter implements GlobalFilter, Ordered{
 	
 	private Mono<Void>unauthorized(ServerWebExchange exchange){
 		exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
+		return exchange.getResponse().setComplete();
+	}
+	private Mono<Void>forbidden(ServerWebExchange exchange){
+		exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
 		return exchange.getResponse().setComplete();
 	}
 	public int getOrder() {
