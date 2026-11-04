@@ -19,6 +19,7 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import reactor.core.publisher.Mono;
+
 @Component
 public class JwtAuthFilter implements GlobalFilter, Ordered{
 	private final SecretKey key;
@@ -33,43 +34,43 @@ public class JwtAuthFilter implements GlobalFilter, Ordered{
 		ServerHttpRequest clean=original.mutate().headers(h->{h.remove("X-User-Email");
 		h.remove("X-User-Role");
 		}).build();
+		  
+		String path=original.getURI().getPath();
 		
-		
-		if(!isProtected(original.getURI().getPath(), original.getMethod())) {
+		if(!isProtected(path, original.getMethod())) {
 			return chain.filter(exchange.mutate().request(clean).build());
-		
 		}
 		
 		String header=original.getHeaders().getFirst(HttpHeaders.AUTHORIZATION);
-		if(header == null || !header.startsWith("Bearer ")) {
+		if(header==null || !header.startsWith("Bearer ")) {
 			return unauthorized(exchange);
 		}
-		
 		try {
-			Claims claims=Jwts.parser().verifyWith(key).build()
-					.parseSignedClaims(header.substring(7)).getPayload();
+			Claims claims=Jwts.parser().verifyWith(key).build().parseSignedClaims(header.substring(7)).getPayload();
 			
 			String role=String.valueOf(claims.get("role"));
-			if(!"ADMIN".equals(role)) {
+			
+			if(requiresAdmin(path) && !"ADMIN".equals(role)) {
 				return forbidden(exchange);
 			}
-			
-			
-			ServerHttpRequest withUser=clean.mutate()
-					.header("X-User-Email", claims.getSubject())
-					.header("X-User-Role", String.valueOf(claims.get("role"))).build();
-					return chain.filter(exchange.mutate().request(withUser).build());
-					}catch(JwtException | IllegalArgumentException e) {
+			ServerHttpRequest withUser=clean.mutate().header("X-User-Email", claims.getSubject()).header("X-User-Role", role).build();
+			return chain.filter(exchange.mutate().request(withUser).build());
+		}catch(JwtException | IllegalArgumentException e) {
 			return unauthorized(exchange);
 		}
 	}
-	
-	private boolean isProtected(String path, HttpMethod method) {
-		return path.startsWith("/api/products")
-				&& !HttpMethod.GET.equals(method)
-				&& !HttpMethod.OPTIONS.equals(method);
-	}
-	
+		private boolean isProtected(String path, HttpMethod method) {
+			if(HttpMethod.OPTIONS.equals(method)) {
+				return false;
+			}
+			if(path.startsWith("/api/orders")) {
+				return true;
+			}
+			return path.startsWith("/api/products") && !HttpMethod.GET.equals(method);
+		}
+		private boolean requiresAdmin(String path) {
+			return path.startsWith("/api/products");
+		}
 	private Mono<Void>unauthorized(ServerWebExchange exchange){
 		exchange.getResponse().setStatusCode(HttpStatus.UNAUTHORIZED);
 		return exchange.getResponse().setComplete();
@@ -78,12 +79,10 @@ public class JwtAuthFilter implements GlobalFilter, Ordered{
 		exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
 		return exchange.getResponse().setComplete();
 	}
+	@Override
 	public int getOrder() {
 		return 0;
 	}
-	
-	
-
-	
-
 }
+
+
